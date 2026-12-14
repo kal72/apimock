@@ -62,3 +62,16 @@ test('Raw Text checks use $raw while raw JSON array examples persist',()=>{
   state.scenarioForm.bodyMode='text';state.scenarioForm.rawBody='hello';state.saveScenario();assert.equal(JSON.parse(state.testInput).raw_body,'hello');
   state.editScenario(state.fallbackRow);state.scenarioForm.bodyMode='json';state.scenarioForm.body='[{"id":0}]';state.saveScenario();assert.equal(JSON.parse(state.testInput).raw_body,'[{"id":0}]');
 });
+
+test('File Upload condition supports exists, file_format, and content_type validation',()=>{
+  const state=editor('table');state.openAddScenario();state.changeConditionKind(state.scenarioForm.conditions[0],'file');
+  const c=state.scenarioForm.conditions[0];
+  assert.equal(c.config.condition_type,'file');assert.equal(c.config.rules[0].field,'file');assert.equal(c.config.rules[0].operator,'exists');
+  c.config.rules.push({field:'file',operator:'file_format',value:'',required:true});
+  assert.ok(conditionDiagnostics(c.config).errors.some(e=>e.includes('formats or MIME')));
+  c.config.rules[1].value='pdf, png, jpg';
+  c.config.rules.push({field:'file',operator:'content_type',value:'application/pdf, image/*',required:true});
+  assert.deepEqual(conditionDiagnostics(c.config).errors,[]);
+  state.saveScenario();
+  assert.equal(state.modal,null);assert.equal(state.conditions[0].config.condition_type,'file');assert.equal(state.conditions[0].config.rules.length,3);
+});

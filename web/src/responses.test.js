@@ -25,3 +25,19 @@ test('preview submits only response configuration and leaves the endpoint untouc
  e.request=async()=>{throw Error('missing variable request.body.name');};await e.previewResponse('response');assert.match(e.scenarioForm.response.previewError,/missing variable/);assert.equal(e.scenarioForm.response.previewBusy,false);
  assert.throws(()=>responseConfig({response_mode:'script',headers:[]}),/Static JSON/);
 });
+test('file response mode validates uploaded file metadata and preserves file fields',()=>{
+ const e=editor();e.workspace={id:'w1',slug:'demo'};
+ assert.throws(()=>responseConfig({response_mode:'file',status:200,headers:[]}),/Upload or select a file/);
+ const cfg=responseConfig({response_mode:'file',status:200,delay_ms:50,headers:[],file_id:'f1',file_name:'report.pdf',file_content_type:'application/pdf',file_size:2048,file_disposition:'inline'});
+ assert.equal(cfg.response_mode,'file');assert.equal(cfg.file_id,'f1');assert.equal(cfg.file_name,'report.pdf');assert.equal(cfg.file_disposition,'inline');assert.equal(cfg.body,'');
+ e.editNodeScenario(e.endpoint.flow.nodes[1]);
+ e.workspaceFiles=[{id:'f2',filename:'sample.png',content_type:'image/png',size_bytes:4096}];
+ e.scenarioForm.response.response_mode='file';
+ e.selectExistingFile('response','f2');
+ assert.equal(e.scenarioForm.response.file_id,'f2');assert.equal(e.scenarioForm.response.file_name,'sample.png');
+ e.saveScenario();
+ assert.equal(e.endpoint.flow.nodes[1].config.response_mode,'file');assert.equal(e.endpoint.flow.nodes[1].config.file_id,'f2');
+ assert.equal(e.nodeSummary(e.endpoint.flow.nodes[1]),'200 · File: sample.png');
+ e.clearResponseFile('response');
+ assert.equal(e.scenarioForm.response.file_id,'');
+});

@@ -3,7 +3,7 @@ import { workspaceEditor } from './workspace.js';
 import { identityEditor } from './identity.js';
 import { environmentEditor } from './environments.js';
 import { scenarioBranches, arrangeBranches, branchEdges, branchRows, setPriority } from './branches.js';
-import { formatValue, httpStatusText, pathPreview } from './preview.js';
+import { formatValue, formatFileSize, httpStatusText, pathPreview } from './preview.js';
 import { conditionKinds, pathParameters, typedCondition, normalizeCondition, conditionDiagnostics, conditionSummary, conditionKindLabel, flowConditionConflicts, flowConditionWarnings } from './conditions.js';
 import { conditionTemplates, responseTemplates, projectScenarios, defaultScenario, addConditionScenario, applyResponseTemplate, responseForm, scenarioForm, removeScenario } from './scenarios.js';
 import { clone, defaultExample, defaultFlow, outgoingBranches, setConnection, insertBlock, graphIssues, nodeRows, connectionPoints, parseObject, headersFromRows, preferredResponse, directResponseFlow, removeConfiguration } from './flow.js';
@@ -26,9 +26,9 @@ export const createEditor = () => ({
     return this.environmentVariables.filter(v=>`${v.key} ${v.kind} ${v.kind==='secret'?'':v.value}`.toLowerCase().includes(q));
   },
   get isEditingVariable(){return Boolean(this.variableForm.key && this.environmentVariables.some(v => v.key === this.variableForm.key));},
-  workspaces:[], endpoints:[], workspaceID:'', workspace:null, endpoint:null, publicOrigin:'',
+  workspaces:[], endpoints:[], workspaceFiles:[], workspaceID:'', workspace:null, endpoint:null, publicOrigin:'',
   methods:['GET','POST','PUT','PATCH','DELETE','HEAD','OPTIONS'],
-  preview:null, formatValue, httpStatusText,
+  preview:null, formatValue, formatFileSize, httpStatusText,
   conditionKinds, conditionTemplates, responseTemplates, scenarioForm:null, scenarioDraft:null, scenarioScope:null, scenarioTab:'response', scenarioTemplate:'header', scenarioIsNew:false,
   highlightedNodeID:null, navPage:'endpoints', settingsTab:'general', envSearch:'', mode:'node', search:'', modal:null, dialogError:'', notice:'', noticeTimer:null, dismissedWarningKey:'', busy:false, dirty:false,
   workspaceForm:{}, endpointForm:{}, nodeForm:null, headerRows:[], connecting:null, drag:null, pan:null, zoom:1, minZoom:0.5, maxZoom:2, zoomStep:0.25,
@@ -119,7 +119,15 @@ export const createEditor = () => ({
   },
   async selectWorkspace(id){
     if(!this.mayDiscard()){this.workspaceID=this.workspace?.id || '';return;}
-    try{const endpoints=id?await this.request(`/api/workspaces/${id}/endpoints`):[];this.workspaceID=id;this.workspace=this.workspaces.find(w=>w.id===id)||null;this.endpoints=endpoints;this.endpoint=null;this.dirty=false;this.notice='';this.trace=[];this.testResult=null;if(endpoints.length)this.selectEndpoint(endpoints[0]);if(this.navPage==='settings'){if(this.workspace)await this.openPage('settings',this.settingsTab);else this.navPage='endpoints';}}catch(error){this.workspaceID=this.workspace?.id || '';this.notify(error.message);}
+    try{const endpoints=id?await this.request(`/api/workspaces/${id}/endpoints`):[];this.workspaceID=id;this.workspace=this.workspaces.find(w=>w.id===id)||null;this.endpoints=endpoints;this.workspaceFiles=[];this.endpoint=null;this.dirty=false;this.notice='';this.trace=[];this.testResult=null;if(endpoints.length)this.selectEndpoint(endpoints[0]);if(id)this.loadWorkspaceFiles(id);if(this.navPage==='settings'){if(this.workspace)await this.openPage('settings',this.settingsTab);else this.navPage='endpoints';}}catch(error){this.workspaceID=this.workspace?.id || '';this.notify(error.message);}
+  },
+  async loadWorkspaceFiles(id=this.workspace?.id){
+    if(!id){this.workspaceFiles=[];return;}
+    try{const files=await this.request(`/api/workspaces/${id}/files`);if(this.workspace?.id===id && Array.isArray(files))this.workspaceFiles=files;}catch{if(this.workspace?.id===id)this.workspaceFiles=[];}
+  },
+  fileDownloadURL(fileID, disposition='attachment'){
+    if(!this.workspace?.id || !fileID)return '#';
+    return `/api/workspaces/${this.workspace.id}/files/${encodeURIComponent(fileID)}?disposition=${disposition === 'inline' ? 'inline' : 'attachment'}`;
   },
   selectEndpoint(endpoint){if(!this.mayDiscard())return;this.endpoint=clone(endpoint);const m=scenarioBranches(this.endpoint.flow);if(this.endpoint.flow.layout!=='scenarios'||(m&&(m.request.x===80||m.request.x===100||m.fallback.x===820||m.fallback.x===500||m.fallback.y===80+m.branches.length*220)))arrangeBranches(this.endpoint.flow);this.dirty=false;this.notice='';this.dismissedWarningKey='';this.trace=[];this.testResult=null;this.connecting=null;this.pendingFlow=null;this.pendingSummary='';this.undoSnapshot=null;this.highlightedNodeID=null;this.insertAfter=this.requestNode?.id || '';this.testInput=JSON.stringify(this.requestNode?.config.example || defaultExample(),null,2);this.$nextTick?.(()=>{this.$root?.querySelector('.canvas-scroll')?.scrollTo({left:0,top:0});});},
   openWorkspace(workspace){if(workspace){this.openPage('settings','general');return;}this.workspaceForm={name:'',slug:'',public_docs:false};this.modal='workspace';},
@@ -439,7 +447,7 @@ export const createEditor = () => ({
   conditionIcon(config){const c=normalizeCondition(config);return conditionKinds.find(kind=>kind.key===c.condition_type)?.icon || '◇';},
   conditionMeta(config){const c=normalizeCondition(config);return `${conditionKindLabel(c)}${c.condition_type==='body' ? ' · '+(c.body_mode==='form'?'Form':c.raw_format==='text'?'Raw Text':'Raw JSON') : ''} · ${c.match==='any'?'OR':'AND'} · ${c.rules.length} field`;},
   nodeIcon(type){return {request:'↳',condition:'◇',response:'↗',headers:'≡',delay:'◷'}[type] || '◇';},
-  nodeSummary(node){switch(node.type){case 'request':return `${this.endpoint.method} ${this.endpoint.path}`;case 'response':return `${node.config.status} · ${node.config.response_mode === 'dynamic' ? 'Dynamic JSON' : 'Static JSON'}`;case 'headers':return `${Object.keys(node.config.headers||{}).length} response headers`;case 'condition':return `${conditionKindLabel(node.config).replace(' Params','')} · ${conditionSummary(node.config)}`;case 'delay':return `${node.config.delay_ms} ms`;default:return '';}},
+  nodeSummary(node){switch(node.type){case 'request':return `${this.endpoint.method} ${this.endpoint.path}`;case 'response':return `${node.config.status} · ${node.config.response_mode === 'file' ? 'File: ' + (node.config.file_name || 'download') : node.config.response_mode === 'dynamic' ? 'Dynamic JSON' : 'Static JSON'}`;case 'headers':return `${Object.keys(node.config.headers||{}).length} response headers`;case 'condition':return `${conditionKindLabel(node.config).replace(' Params','')} · ${conditionSummary(node.config)}`;case 'delay':return `${node.config.delay_ms} ms`;default:return '';}},
   async runTest(){this.testOpen=true;this.testing=true;this.trace=[];this.testResult=null;try{const input=JSON.parse(this.testInput);this.testResult=await this.request('/api/test','POST',{...input,environment_id:this.activeEnvironmentID,flow:this.endpoint.flow,method:this.endpoint.method,path:this.endpoint.path});this.trace=this.testResult.trace;}catch(error){this.notify(error.message);}finally{this.testing=false;}},
   async copyBaseURL(){await this.copyText(this.baseURL,'Workspace base URL copied.');},
   async copyPublicDocsURL(){await this.copyText(this.publicDocsURL,'Public API docs URL copied.');},

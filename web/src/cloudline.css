@@ -3094,3 +3094,113 @@ footer.v2-footer {
     margin: 14px 12px 0;
   }
 }
+
+/* File Upload & Download Response Controls */
+.file-response-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  border-radius: 8px;
+  border: 1px solid var(--v2-border);
+  background: var(--v2-soft);
+}
+
+.file-upload-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.file-upload-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  margin: 0;
+  white-space: nowrap;
+}
+
+.file-existing-select {
+  flex: 1;
+  min-width: 180px;
+}
+
+.file-meta-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--v2-border);
+  background: var(--v2-surface);
+  flex-wrap: wrap;
+}
+
+.file-meta-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.file-meta-info strong {
+  font-size: 12.5px;
+  color: var(--v2-ink);
+  word-break: break-word;
+}
+
+.file-meta-info small {
+  font-size: 11px;
+  color: var(--v2-muted);
+}
+
+.file-meta-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.playground-file-card {
+  margin: 4px 0 8px;
+}
+
+.scenario-file-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: var(--v2-soft);
+  border: 1px solid var(--v2-border);
+  font-size: 11.5px;
+  color: var(--v2-ink);
+  width: fit-content;
+  max-width: 100%;
+}
+
+.scenario-file-pill code {
+  font-size: 11.5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.scenario-file-pill small {
+  color: var(--v2-muted);
+  white-space: nowrap;
+}
+
+.response-mode-pill.is-file {
+  color: #0369a1;
+  background: #e0f2fe;
+}
+
+:root[data-theme="night"] .response-mode-pill.is-file {
+  color: #7dd3fc;
+  background: #0c4a6e80;
+}
+

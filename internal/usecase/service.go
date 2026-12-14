@@ -136,10 +136,17 @@ func (s Service) SaveEnvironmentVariable(ctx context.Context, userID, environmen
 	return s.EnvironmentRepository().SaveEnvironmentVariable(ctx, userID, environmentID, item)
 }
 
+type UploadedFile struct {
+	Filename    string
+	ContentType string
+	Size        int64
+}
+
 type Request struct {
 	BodyFormat   string
 	RawBody      string
 	Form         map[string][]string
+	Files        map[string][]UploadedFile
 	JSONBody     any
 	BodyPresent  bool
 	Method, Path string
@@ -148,10 +155,16 @@ type Request struct {
 	Body         map[string]any
 }
 type Result struct {
-	Status  int               `json:"status"`
-	Headers map[string]string `json:"headers"`
-	Body    string            `json:"body"`
-	Trace   []string          `json:"trace"`
+	Status          int               `json:"status"`
+	Headers         map[string]string `json:"headers"`
+	Body            string            `json:"body"`
+	BodyBytes       []byte            `json:"-"`
+	FileID          string            `json:"file_id,omitempty"`
+	FileName        string            `json:"file_name,omitempty"`
+	FileContentType string            `json:"file_content_type,omitempty"`
+	FileSize        int               `json:"file_size,omitempty"`
+	FileDisposition string            `json:"file_disposition,omitempty"`
+	Trace           []string          `json:"trace"`
 }
 
 func (s Service) Execute(ctx context.Context, slug string, r Request) (Result, error) {
@@ -183,7 +196,31 @@ func (s Service) Execute(ctx context.Context, slug string, r Request) (Result, e
 		if !ok {
 			continue
 		}
-		return Evaluate(ctx, e.Flow, r, params)
+		result, err := Evaluate(ctx, e.Flow, r, params)
+		if err != nil {
+			return Result{}, err
+		}
+		if result.FileID != "" {
+			file, err := s.File(ctx, wid, result.FileID)
+			if err != nil {
+				return Result{}, err
+			}
+			result.BodyBytes = file.Data
+			if result.FileName == "" {
+				result.FileName = file.Filename
+			}
+			if result.FileContentType == "" {
+				result.FileContentType = file.ContentType
+			}
+			result.FileSize = file.SizeBytes
+			if !hasHeaderFold(result.Headers, "Content-Type") {
+				result.Headers["Content-Type"] = result.FileContentType
+			}
+			if !hasHeaderFold(result.Headers, "Content-Disposition") {
+				result.Headers["Content-Disposition"] = ContentDispositionHeader(result.FileDisposition, result.FileName)
+			}
+		}
+		return result, nil
 	}
 	return Result{}, domain.ErrNotFound
 }
@@ -260,6 +297,26 @@ func EvaluateWithEnvironment(ctx context.Context, f domain.Flow, r Request, para
 				}
 			}
 			result.Status = n.Config.Status
+			if n.Config.ResponseMode == "file" {
+				result.FileID = n.Config.FileID
+				result.FileName = n.Config.FileName
+				result.FileContentType = n.Config.FileContentType
+				result.FileSize = n.Config.FileSize
+				result.FileDisposition = n.Config.FileDisposition
+				if result.FileDisposition == "" {
+					result.FileDisposition = "attachment"
+				}
+				for k, v := range n.Config.Headers {
+					result.Headers[k] = v
+				}
+				if result.FileContentType != "" && !hasHeaderFold(result.Headers, "Content-Type") {
+					result.Headers["Content-Type"] = result.FileContentType
+				}
+				if result.FileName != "" && !hasHeaderFold(result.Headers, "Content-Disposition") {
+					result.Headers["Content-Disposition"] = ContentDispositionHeader(result.FileDisposition, result.FileName)
+				}
+				return result, nil
+			}
 			body, headers, err := renderResponseWithEnvironment(n.Config, r, params, environment)
 			if err != nil {
 				return Result{}, fmt.Errorf("%w: %s", ErrResponseRender, err)

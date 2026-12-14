@@ -13,6 +13,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -49,6 +50,7 @@ func (h Handler) Routes() http.Handler {
 			h.privateIdentityRoutes(protected)
 			h.pageRoutes(protected)
 			h.workspaceRoutes(protected)
+			h.fileRoutes(protected)
 			h.environmentRoutes(protected)
 			h.playgroundRoutes(protected)
 		})
@@ -130,6 +132,7 @@ func (h Handler) playgroundRoutes(r chi.Router) {
 			BodyMode      string              `json:"body_mode"`
 			RawBody       string              `json:"raw_body"`
 			Form          map[string][]string `json:"form"`
+			Files         map[string]any      `json:"files"`
 			Params        map[string]string   `json:"params"`
 			Query         map[string][]string `json:"query"`
 			EnvironmentID string              `json:"environment_id"`
@@ -150,6 +153,7 @@ func (h Handler) playgroundRoutes(r chi.Router) {
 		request.Path = input.Path
 		request.Headers = headers
 		request.Query = input.Query
+		request.Files = parsePlaygroundFiles(input.Files)
 		environment := map[string]any(nil)
 		if input.EnvironmentID != "" {
 			environment, err = h.Service.EnvironmentValues(r.Context(), principal(r).User.ID, input.EnvironmentID)
@@ -199,9 +203,16 @@ func (h Handler) mock(w http.ResponseWriter, r *http.Request) {
 		w.Header().Add("Vary", "Origin")
 	}
 	w.Header().Set("X-Content-Type-Options", "nosniff")
+	if result.FileID != "" {
+		w.Header().Set("Content-Length", strconv.Itoa(len(result.BodyBytes)))
+	}
 	w.WriteHeader(result.Status)
 	if r.Method != "HEAD" {
-		w.Write([]byte(result.Body))
+		if result.FileID != "" {
+			w.Write(result.BodyBytes)
+		} else {
+			w.Write([]byte(result.Body))
+		}
 	}
 }
 

@@ -1,6 +1,6 @@
 # Mocklab roadmap
 
-Last updated: **2026-11-17**.
+Last updated: **2026-12-14**.
 
 This roadmap tracks implementation scope, not promised release dates. No version or Git tag has been released. Available features remain part of an MVP. Internal deployment uses the application host and /public/{workspace-slug}; no domain is provisioned by the application.
 
@@ -44,7 +44,7 @@ This roadmap tracks implementation scope, not promised release dates. No version
 | M08 | Editor | Unified scenario editing popup | Done | One popup edits request/route, conditions, response status/headers/body/delay, fallback, and advanced graph settings. Table has no inline editors. |
 | M09 | Runtime | Request, Condition, Headers, Delay, and Response nodes | Done | Conditions support equals, contains, and exists with true/false branches. |
 | M10 | Runtime | Read request headers, query, path parameters, and body | Done | Values can be referenced by conditions; request bodies are JSON objects. |
-| M11 | Runtime | Response status, headers, and body configuration | Done | Static JSON remains default; opt-in Dynamic JSON supports request interpolation, defaults, typed values, headers, generators, seeds and preview. |
+| M11 | Runtime | Response status, headers, and body configuration | Done | Static JSON remains default; opt-in Dynamic JSON supports request interpolation, defaults, typed values, headers, generators, seeds and preview; File download mode serves uploaded binary files (up to 10 MiB) with custom filename, Content-Type, and Content-Disposition. |
 | M12 | Validation | Graphs, connections, JSON, headers, and size limits | Done | Rejects cycles, unreachable nodes, incomplete branches, invalid JSON, and unsafe headers. |
 | M13 | API testing | Playground responses and execution traces | Done | Tests unsaved flows; traces are displayed and highlight the canvas. |
 | M14 | UX | Unsaved-change indicator and navigation warning | Done | Drafts exist only in the browser; no autosave or persistent drafts. |
@@ -91,9 +91,9 @@ This roadmap tracks implementation scope, not promised release dates. No version
 
 | ID | Work item | Status | Outcome / limitations |
 | --- | --- | --- | --- |
-| C01 | Header, Query Params, Body, and Path Params node types | Done | Each node is scoped to one source and can check 1–50 fields. |
+| C01 | Header, Query Params, Body, Path Params, and File Upload node types | Done | Each node is scoped to one source and can check 1–50 fields; File Upload checks upload existence, file format/extension (`pdf, png`), MIME/Content-Type (`image/*`), and filename rules. |
 | C02 | Multi-field AND/OR with required | Done | Exists differs from nonempty required; zero/false remain valid. Required is per clause, and failures follow the false branch. |
-| C03 | Body Form/Raw JSON/Raw Text | Done | URL-encoded and multipart text fields, JSON paths/indexes/root, and whole-text checks; file checks are not supported. |
+| C03 | Body Form/Raw JSON/Raw Text | Done | URL-encoded and multipart text/file fields (up to 10 MiB for multipart uploads), JSON paths/indexes/root, and whole-text checks; uploaded filenames match Form body rules and `request.form.<field>`. |
 | C04 | Quick-add without a follow-up form | Done | Node palette creates a highlighted connected draft with defaults; selected outputs can chain further checks before success. |
 | C05 | Conflict and duplicate diagnostics | Done | Obvious AND contradictions are blocked; duplicate fields/equivalent nodes warn. General logical overlap analysis remains out of scope. |
 | C06 | Legacy condition compatibility | Done | Existing single-field JSONB flows run unchanged; the editor upgrades them to one-rule groups with required disabled. |

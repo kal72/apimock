@@ -5,13 +5,14 @@ export const conditionKinds = [
   { key: 'header', name: 'Header', icon: '≡', description: 'Check one or more request headers.' },
   { key: 'query', name: 'Query Params', icon: '?', description: 'Check one or more query parameters.' },
   { key: 'body', name: 'Body', icon: '{}', description: 'Check Form, Raw JSON, or Raw Text fields.' },
-  { key: 'path', name: 'Path Params', icon: '/', description: 'Check parameters available in the route.' }
+  { key: 'path', name: 'Path Params', icon: '/', description: 'Check parameters available in the route.' },
+  { key: 'file', name: 'File Upload', icon: '📎', description: 'Check uploaded multipart files (exists, file format/extension, or MIME type).' }
 ];
 
 export function pathParameters(path) { return path.split('/').filter(part => part.startsWith(':') && part.length > 1).map(part => part.slice(1)); }
 
 export function typedCondition(kind, path = '/', example = {}) {
-  const fields = { header: 'Authorization', query: Object.keys(example.query || {})[0] || 'page', body: Object.keys(example.body || {})[0] || 'id', path: pathParameters(path)[0] };
+  const fields = { header: 'Authorization', query: Object.keys(example.query || {})[0] || 'page', body: Object.keys(example.body || {})[0] || 'id', path: pathParameters(path)[0], file: 'file' };
   if (!conditionKinds.some(item => item.key === kind)) throw Error('Unknown condition type.');
   if (!fields[kind]) throw Error('Add a path parameter such as :id to the route first.');
   return { condition_type: kind, match: 'all', ...(kind === 'body' ? { body_mode: 'raw', raw_format: 'json' } : {}), rules: [{ field: fields[kind], operator: 'exists', value: '', required: true }] };
@@ -37,7 +38,9 @@ export function conditionDiagnostics(config, path) {
     if (c.condition_type === 'path' && path !== undefined && !pathParameters(path).includes(rule.field)) errors.push(`Path parameter ${rule.field} is not available in the route.`);
     if (c.condition_type === 'body' && c.body_mode === 'raw' && c.raw_format === 'text' && rule.field !== '$raw') errors.push('Raw Text uses the $raw field.');
     if (c.condition_type === 'body' && c.body_mode === 'raw' && c.raw_format === 'json' && rule.field !== '$' && rule.field.split('.').some(part=>!part)) errors.push('Invalid JSON field path.');
-    if (!['exists', 'equals', 'not_equals', 'contains', 'empty'].includes(rule.operator)) errors.push('Invalid condition operator.');
+    const validOps = c.condition_type === 'file' ? ['exists', 'file_format', 'content_type', 'equals', 'not_equals', 'contains', 'empty'] : ['exists', 'equals', 'not_equals', 'contains', 'empty'];
+    if (!validOps.includes(rule.operator)) errors.push('Invalid condition operator.');
+    if (['file_format', 'content_type'].includes(rule.operator) && !(rule.value || '').trim()) errors.push(`${rule.field}: Enter one or more formats or MIME types.`);
     if (rule.required && (rule.operator === 'empty' || rule.operator === 'equals' && !(rule.value || '').trim())) errors.push(`${rule.field}: Required cannot be combined with an empty-value check.`);
     const field = c.condition_type === 'header' ? rule.field.toLowerCase() : rule.field;
     const key = JSON.stringify([field, rule.operator, ['exists','empty'].includes(rule.operator) ? '' : rule.value || '', !!rule.required]);

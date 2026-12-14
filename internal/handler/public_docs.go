@@ -14,6 +14,7 @@ import (
 func (h Handler) publicDocsRoutes(r chi.Router) {
 	getHead(r, "/share/{slug}", h.publicDocsPage)
 	getHead(r, "/share/{slug}/spec", h.publicDocsSpec)
+	getHead(r, "/share/{slug}/files/{fid}", h.publicDocsFile)
 	r.Post("/share/{slug}/playground", h.publicDocsPlayground)
 }
 
@@ -59,6 +60,49 @@ func (h Handler) publicDocsSpec(w http.ResponseWriter, r *http.Request) {
 	}, nil)
 }
 
+func (h Handler) publicDocsFile(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	workspace, endpoints, err := h.Service.PublicWorkspace(r.Context(), routeParam(r, "slug"))
+	if err != nil {
+		respond(w, nil, err)
+		return
+	}
+	fid := routeParam(r, "fid")
+	referenced := false
+	disposition := "attachment"
+	filename := ""
+	for _, ep := range endpoints {
+		for _, node := range ep.Flow.Nodes {
+			if node.Type == "response" && node.Config.ResponseMode == "file" && node.Config.FileID == fid {
+				referenced = true
+				if node.Config.FileDisposition == "inline" {
+					disposition = "inline"
+				}
+				if node.Config.FileName != "" {
+					filename = node.Config.FileName
+				}
+				break
+			}
+		}
+		if referenced {
+			break
+		}
+	}
+	if !referenced {
+		respond(w, nil, domain.ErrNotFound)
+		return
+	}
+	file, err := h.Service.File(r.Context(), workspace.ID, fid)
+	if err != nil {
+		respond(w, nil, err)
+		return
+	}
+	if filename != "" {
+		file.Filename = filename
+	}
+	serveMockFile(w, r, file, disposition)
+}
+
 func (h Handler) publicDocsPlayground(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	if origin := r.Header.Get("Origin"); origin != "" && !h.sameOrigin(r, origin) && !h.Config.AllowsOrigin(origin) {
@@ -77,6 +121,7 @@ func (h Handler) publicDocsPlayground(w http.ResponseWriter, r *http.Request) {
 		BodyMode   string              `json:"body_mode"`
 		RawBody    string              `json:"raw_body"`
 		Form       map[string][]string `json:"form"`
+		Files      map[string]any      `json:"files"`
 		Params     map[string]string   `json:"params"`
 		Query      map[string][]string `json:"query"`
 	}
@@ -107,6 +152,7 @@ func (h Handler) publicDocsPlayground(w http.ResponseWriter, r *http.Request) {
 	request.Path = target.Path
 	request.Headers = headers
 	request.Query = input.Query
+	request.Files = parsePlaygroundFiles(input.Files)
 
 	start := time.Now()
 	result, err := usecase.EvaluateWithEnvironment(r.Context(), target.Flow, request, input.Params, nil)

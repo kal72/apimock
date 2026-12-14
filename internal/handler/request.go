@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"apimock/internal/domain"
 	"apimock/internal/usecase"
 	"bytes"
 	"encoding/json"
@@ -15,16 +16,6 @@ import (
 
 func parseMockRequest(w http.ResponseWriter, r *http.Request) (usecase.Request, error) {
 	request := usecase.Request{Method: r.Method, Path: "/" + routeParam(r, "path"), Headers: r.Header, Query: r.URL.Query()}
-	var raw []byte
-	if r.Body != nil {
-		var err error
-		raw, err = io.ReadAll(http.MaxBytesReader(w, r.Body, 1<<20))
-		if err != nil {
-			return request, errors.New("request body exceeds 1 MiB or could not be read")
-		}
-	}
-	request.RawBody = string(raw)
-	request.BodyPresent = len(raw) > 0
 	mediaType := ""
 	parameters := map[string]string{}
 	if contentType := r.Header.Get("Content-Type"); contentType != "" {
@@ -34,6 +25,23 @@ func parseMockRequest(w http.ResponseWriter, r *http.Request) (usecase.Request, 
 			return request, errors.New("invalid Content-Type")
 		}
 	}
+	maxBody := int64(1 << 20)
+	if mediaType == "multipart/form-data" {
+		maxBody = domain.MaxMockFileSize + (1 << 20)
+	}
+	var raw []byte
+	if r.Body != nil {
+		var err error
+		raw, err = io.ReadAll(http.MaxBytesReader(w, r.Body, maxBody))
+		if err != nil {
+			if mediaType == "multipart/form-data" {
+				return request, errors.New("multipart request body exceeds 10 MiB limit or could not be read")
+			}
+			return request, errors.New("request body exceeds 1 MiB or could not be read")
+		}
+	}
+	request.RawBody = string(raw)
+	request.BodyPresent = len(raw) > 0
 	switch {
 	case mediaType == "application/x-www-form-urlencoded":
 		request.BodyFormat = "form"
@@ -45,6 +53,7 @@ func parseMockRequest(w http.ResponseWriter, r *http.Request) (usecase.Request, 
 	case mediaType == "multipart/form-data":
 		request.BodyFormat = "form"
 		request.Form = map[string][]string{}
+		request.Files = map[string][]usecase.UploadedFile{}
 		boundary := parameters["boundary"]
 		if boundary == "" {
 			return request, errors.New("multipart boundary is required")
@@ -62,13 +71,27 @@ func parseMockRequest(w http.ResponseWriter, r *http.Request) (usecase.Request, 
 				part.Close()
 				return request, errors.New("multipart body exceeds 200 parts")
 			}
-			if part.FileName() == "" && part.FormName() != "" {
+			formName := part.FormName()
+			fileName := part.FileName()
+			if fileName != "" && formName != "" {
+				n, err := io.Copy(io.Discard, part)
+				if err != nil {
+					part.Close()
+					return request, errors.New("invalid multipart file")
+				}
+				request.Files[formName] = append(request.Files[formName], usecase.UploadedFile{
+					Filename:    fileName,
+					ContentType: part.Header.Get("Content-Type"),
+					Size:        n,
+				})
+				request.Form[formName] = append(request.Form[formName], fileName)
+			} else if fileName == "" && formName != "" {
 				value, err := io.ReadAll(part)
 				if err != nil {
 					part.Close()
 					return request, errors.New("invalid multipart field")
 				}
-				request.Form[part.FormName()] = append(request.Form[part.FormName()], string(value))
+				request.Form[formName] = append(request.Form[formName], string(value))
 			}
 			part.Close()
 		}
@@ -91,6 +114,61 @@ func parseMockRequest(w http.ResponseWriter, r *http.Request) (usecase.Request, 
 		request.BodyFormat = "text"
 	}
 	return request, nil
+}
+
+func parsePlaygroundFiles(raw map[string]any) map[string][]usecase.UploadedFile {
+	if len(raw) == 0 {
+		return nil
+	}
+	out := map[string][]usecase.UploadedFile{}
+	parseOne := func(item any) (usecase.UploadedFile, bool) {
+		switch v := item.(type) {
+		case string:
+			if strings.TrimSpace(v) == "" {
+				return usecase.UploadedFile{}, false
+			}
+			return usecase.UploadedFile{Filename: v, Size: 1}, true
+		case map[string]any:
+			name, _ := v["filename"].(string)
+			if name == "" {
+				name, _ = v["name"].(string)
+			}
+			ct, _ := v["content_type"].(string)
+			var size int64 = 1
+			if s, ok := v["size"]; ok {
+				switch n := s.(type) {
+				case json.Number:
+					if parsed, err := n.Int64(); err == nil {
+						size = parsed
+					}
+				case float64:
+					size = int64(n)
+				case int:
+					size = int64(n)
+				}
+			}
+			if name == "" && ct == "" {
+				return usecase.UploadedFile{}, false
+			}
+			return usecase.UploadedFile{Filename: name, ContentType: ct, Size: size}, true
+		}
+		return usecase.UploadedFile{}, false
+	}
+	for field, val := range raw {
+		switch items := val.(type) {
+		case []any:
+			for _, it := range items {
+				if f, ok := parseOne(it); ok {
+					out[field] = append(out[field], f)
+				}
+			}
+		default:
+			if f, ok := parseOne(val); ok {
+				out[field] = append(out[field], f)
+			}
+		}
+	}
+	return out
 }
 
 func playgroundRequest(body any, format, raw string, form map[string][]string) (usecase.Request, error) {

@@ -290,17 +290,22 @@ templ TableEditor() {
 								<div class="scenario-response-wrap">
 									<div class="scenario-response-top">
 										<span class="v2-status-pill" :class="row.status >= 500 ? 'status-5xx' : row.status >= 400 ? 'status-4xx' : row.status >= 300 ? 'status-3xx' : 'status-2xx'" x-text="'HTTP ' + row.status"></span>
-										<span class="v2-sample response-mode-pill" :class="endpoint.flow.nodes.find(node=>node.id===row.responseID)?.config.response_mode === 'dynamic' ? 'is-dynamic' : 'is-static'" x-text="endpoint.flow.nodes.find(node=>node.id===row.responseID)?.config.response_mode === 'dynamic' ? 'Dynamic' : 'Static'"></span>
+										<span class="v2-sample response-mode-pill" :class="endpoint.flow.nodes.find(node=>node.id===row.responseID)?.config.response_mode === 'file' ? 'is-file' : endpoint.flow.nodes.find(node=>node.id===row.responseID)?.config.response_mode === 'dynamic' ? 'is-dynamic' : 'is-static'" x-text="endpoint.flow.nodes.find(node=>node.id===row.responseID)?.config.response_mode === 'file' ? 'File' : endpoint.flow.nodes.find(node=>node.id===row.responseID)?.config.response_mode === 'dynamic' ? 'Dynamic' : 'Static'"></span>
 										<span class="v2-sample response-delay-pill" x-show="endpoint.flow.nodes.find(node=>node.id===row.responseID)?.config.delay_ms" x-text="(endpoint.flow.nodes.find(node=>node.id===row.responseID)?.config.delay_ms || 0) + ' ms'"></span>
 										<span class="v2-sample response-headers-badge" x-show="scenarioHeaderCount(row) > 0" x-text="scenarioHeaderCount(row) + (scenarioHeaderCount(row) === 1 ? ' header' : ' headers')"></span>
 									</div>
-									<div class="scenario-body-container" x-show="row.body">
+									<div class="scenario-file-pill" x-show="endpoint.flow.nodes.find(node=>node.id===row.responseID)?.config.response_mode === 'file'">
+										<span aria-hidden="true">📎</span>
+										<code x-text="endpoint.flow.nodes.find(node=>node.id===row.responseID)?.config.file_name || 'download'"></code>
+										<small x-text="formatFileSize(endpoint.flow.nodes.find(node=>node.id===row.responseID)?.config.file_size || 0)"></small>
+									</div>
+									<div class="scenario-body-container" x-show="endpoint.flow.nodes.find(node=>node.id===row.responseID)?.config.response_mode !== 'file' && row.body">
 										<code class="scenario-body-snippet" :title="row.body" x-text="row.body"></code>
 										<button type="button" class="scenario-body-copy" @click.stop="copyText(row.body, 'Response body copied!')" title="Copy response body" aria-label="Copy response body">
 											<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>
 										</button>
 									</div>
-									<span class="scenario-empty-body-text" x-show="!row.body">(empty response body)</span>
+									<span class="scenario-empty-body-text" x-show="endpoint.flow.nodes.find(node=>node.id===row.responseID)?.config.response_mode !== 'file' && !row.body">(empty response body)</span>
 								</div>
 							</td>
 							<td class="scenario-actions-cell">
@@ -365,7 +370,16 @@ templ TestPanel() {
     </div>
     <small x-text="testResult ? 'Selected: ' + testResponseLabel : 'Live evaluation'"></small>
    </header>
-   <pre class="response-output" x-show="testResult" x-text="testResult ? formatValue(testResult.body) : ''"></pre>
+   <div class="file-meta-card playground-file-card" x-show="testResult && testResult.file_id" x-cloak>
+    <div class="file-meta-info">
+     <strong x-text="'📎 ' + (testResult?.file_name || 'download')"></strong>
+     <small x-text="(testResult?.file_content_type || 'application/octet-stream') + ' · ' + formatFileSize(testResult?.file_size || 0) + ' · ' + (testResult?.file_disposition || 'attachment')"></small>
+    </div>
+    <div class="file-meta-actions">
+     <a class="btn primary btn-sm" :href="fileDownloadURL(testResult?.file_id, testResult?.file_disposition)" target="_blank" rel="noopener">Download file ↗</a>
+    </div>
+   </div>
+   <pre class="response-output" x-show="testResult && !testResult.file_id" x-text="testResult ? formatValue(testResult.body) : ''"></pre>
    <div class="condition-test-report" x-show="testResult" x-cloak>
     <p class="v2-test-note" x-show="branchModel" x-text="testConditionChecks.some(check=>check.evaluated &amp;&amp; check.matched) ? 'First matching condition selected the response.' : 'No condition matched. Default response selected.'"></p>
     <template x-for="check in testConditionChecks" :key="check.id"><div class="condition-test-check"><strong x-text="(priorityFor(check.id) ? '#'+priorityFor(check.id)+' ' : '')+check.label"></strong><span class="type-pill v2-sample" x-text="check.evaluated ? (check.matched ? 'Matched' : 'Not matched') : 'Not visited'"></span><p x-text="check.reason"></p><template x-for="(rule,index) in check.rules" :key="index"><small x-text="rule.field+' · '+rule.operator+(rule.required ? ' · required' : '')+' · '+(rule.matched ? 'pass' : 'fail')+(rule.exists ? '' : ' · missing')"></small></template></div></template>
@@ -430,8 +444,24 @@ templ Dialogs() {
       </div>
      </div>
 
+     <!-- File Response (when response mode is file) -->
+     <div class="path-view-section" x-show="preview.responseMode === 'file'">
+      <div class="path-view-section-header">
+       <span class="path-view-label">FILE RESPONSE</span>
+      </div>
+      <div class="file-meta-card">
+       <div class="file-meta-info">
+        <strong x-text="'📎 ' + (preview.fileName || 'download')"></strong>
+        <small x-text="(preview.fileContentType || 'application/octet-stream') + ' · ' + formatFileSize(preview.fileSize) + ' · ' + (preview.fileDisposition || 'attachment')"></small>
+       </div>
+       <div class="file-meta-actions" x-show="preview.fileID">
+        <a class="btn primary btn-sm" :href="fileDownloadURL(preview.fileID, preview.fileDisposition)" target="_blank" rel="noopener">Download file ↗</a>
+       </div>
+      </div>
+     </div>
+
      <!-- Response Body -->
-     <div class="path-view-section">
+     <div class="path-view-section" x-show="preview.responseMode !== 'file'">
       <div class="path-view-section-header">
        <span class="path-view-label">RESPONSE BODY</span>
        <button type="button" class="path-view-copy-btn" @click="copyText(preview.body ? formatValue(preview.body) : '', 'Response body copied')">Copy</button>
@@ -678,8 +708,9 @@ templ Dialogs() {
       <p class="help condition-kind-help" x-text="conditionKinds.find(item => item.key === condition.config.condition_type)?.description"></p>
       <template x-if="condition.config.condition_type === 'body'"><div class="insertion-controls"><label>Body mode<select x-model="condition.config.body_mode" @change="changeBodyMode(condition)"><option value="raw">Raw</option><option value="form">Form</option></select></label><label x-show="condition.config.body_mode === 'raw'">Raw format<select x-model="condition.config.raw_format" @change="changeBodyMode(condition)"><option value="json">JSON</option><option value="text">Text</option></select></label></div></template>
       <div class="field-section-heading"><strong x-text="condition.config.rules.length + (condition.config.rules.length === 1 ? ' field rule' : ' field rules')"></strong><button type="button" class="text-button" :disabled="condition.config.rules.length >= 50" @click="addConditionField(condition)">+ Add field</button></div>
-      <div class="condition-rules-scroll"><div class="condition-rules-head"><span>FIELD</span><span>OPERATOR</span><span>VALUE</span><span>REQUIRED</span><span></span></div><template x-for="(rule,index) in condition.config.rules" :key="index"><div class="condition-rule-row"><template x-if="condition.config.condition_type === 'path'"><select aria-label="Path parameter field" x-model="rule.field"><option value="">Select parameter</option><template x-for="field in availablePathFields" :key="field"><option :value="field" x-text="field"></option></template></select></template><template x-if="condition.config.condition_type !== 'path'"><input aria-label="Condition field" x-model="rule.field" :readonly="condition.config.condition_type === 'body' && condition.config.body_mode === 'raw' && condition.config.raw_format === 'text'" :placeholder="condition.config.condition_type === 'header' ? 'Authorization' : condition.config.condition_type === 'query' ? 'page' : 'user.email'"/></template><select aria-label="Condition operator" x-model="rule.operator"><option value="exists">Exists</option><option value="equals">Equals</option><option value="not_equals">Not equals</option><option value="contains">Contains</option><option value="empty">Empty / missing</option></select><input aria-label="Condition value" x-model="rule.value" :disabled="['exists','empty'].includes(rule.operator)" :placeholder="['exists','empty'].includes(rule.operator) ? 'Not needed' : 'Comparison value'"/><label class="required-check"><input type="checkbox" x-model="rule.required" aria-label="Field must not be empty"/><span>Required</span></label><button type="button" @click="condition.config.rules.splice(index,1)" :disabled="condition.config.rules.length === 1" aria-label="Delete condition field">✕</button></div></template></div>
-      <p class="help">Required: the field must be present and nonempty for this rule to match. Null, whitespace, and empty objects/arrays are rejected; 0 and false remain valid. Exists without Required only checks presence. OR matches when any rule is satisfied.</p>
+      <div class="condition-rules-scroll"><div class="condition-rules-head"><span>FIELD</span><span>OPERATOR</span><span>VALUE</span><span>REQUIRED</span><span></span></div><template x-for="(rule,index) in condition.config.rules" :key="index"><div class="condition-rule-row"><template x-if="condition.config.condition_type === 'path'"><select aria-label="Path parameter field" x-model="rule.field"><option value="">Select parameter</option><template x-for="field in availablePathFields" :key="field"><option :value="field" x-text="field"></option></template></select></template><template x-if="condition.config.condition_type !== 'path'"><input aria-label="Condition field" x-model="rule.field" :readonly="condition.config.condition_type === 'body' && condition.config.body_mode === 'raw' && condition.config.raw_format === 'text'" :placeholder="condition.config.condition_type === 'header' ? 'Authorization' : condition.config.condition_type === 'query' ? 'page' : condition.config.condition_type === 'file' ? 'file (form field name)' : 'user.email'"/></template><template x-if="condition.config.condition_type === 'file'"><select aria-label="File condition operator" x-model="rule.operator"><option value="exists">Exists (uploaded)</option><option value="file_format">File format / ext</option><option value="content_type">MIME / Content-Type</option><option value="equals">Filename equals</option><option value="not_equals">Filename not equals</option><option value="contains">Filename contains</option><option value="empty">Empty / missing</option></select></template><template x-if="condition.config.condition_type !== 'file'"><select aria-label="Condition operator" x-model="rule.operator"><option value="exists">Exists</option><option value="equals">Equals</option><option value="not_equals">Not equals</option><option value="contains">Contains</option><option value="empty">Empty / missing</option></select></template><input aria-label="Condition value" x-model="rule.value" :disabled="['exists','empty'].includes(rule.operator)" :placeholder="['exists','empty'].includes(rule.operator) ? 'Not needed' : rule.operator === 'file_format' ? 'pdf, png, jpg' : rule.operator === 'content_type' ? 'application/pdf, image/*' : condition.config.condition_type === 'file' ? 'invoice.pdf' : 'Comparison value'"/><label class="required-check"><input type="checkbox" x-model="rule.required" aria-label="Field must not be empty"/><span>Required</span></label><button type="button" @click="condition.config.rules.splice(index,1)" :disabled="condition.config.rules.length === 1" aria-label="Delete condition field">✕</button></div></template></div>
+      <p class="help" x-show="condition.config.condition_type === 'file'">Field is the multipart form field name (e.g. <code>file</code>, <code>avatar</code>, <code>document</code>). Use <strong>Exists</strong> to check upload presence, <strong>File format / ext</strong> with comma-separated extensions (e.g. <code>pdf, png, jpg</code>), or <strong>MIME / Content-Type</strong> (e.g. <code>application/pdf, image/*</code>). <strong>Required</strong> rejects 0-byte files.</p>
+      <p class="help" x-show="condition.config.condition_type !== 'file'">Required: the field must be present and nonempty for this rule to match. Null, whitespace, and empty objects/arrays are rejected; 0 and false remain valid. Exists without Required only checks presence. OR matches when any rule is satisfied.</p>
      </div></template>
      <p class="help" x-show="!scenarioForm.conditions.length">Incoming requests go directly to the default response. Use Add scenario if another scenario is needed.</p>
     </section>
@@ -718,9 +749,44 @@ templ ScenarioResponse(section string, title string) {
 		<div class="scenario-response-meta-grid">
 			<label>HTTP status<input type="number" min="200" max="599" x-model.number={ "scenarioForm." + section + ".status" }/></label>
 			<label>Response delay (ms)<input type="number" min="0" max="10000" x-model.number={ "scenarioForm." + section + ".delay_ms" }/></label>
-			<label>Response mode<select aria-label="Response mode" x-model={ "scenarioForm." + section + ".response_mode" }><option value="static">Static JSON</option><option value="dynamic">Dynamic JSON</option></select></label>
+			<label>Response mode<select aria-label="Response mode" x-model={ "scenarioForm." + section + ".response_mode" }><option value="static">Static JSON</option><option value="dynamic">Dynamic JSON</option><option value="file">File download</option></select></label>
 		</div>
 		<p class="help" x-show={ "scenarioForm." + section + ".response_mode === 'static'" }>Static JSON is sent exactly as written. Template expressions remain literal text.</p>
+		<div class="file-response-panel" x-show={ "scenarioForm." + section + ".response_mode === 'file'" }>
+			<p class="help">Upload a file (up to 10 MiB) to serve as the binary response when this scenario matches. Supports PDF, images, CSV, ZIP, Office documents, and other formats.</p>
+			<div class="file-upload-bar">
+				<label class="btn primary file-upload-btn">
+					<span x-text={ "scenarioForm." + section + ".fileUploading ? 'Uploading…' : (scenarioForm." + section + ".file_id ? 'Replace file' : 'Upload file')" }></span>
+					<input type="file" hidden :disabled={ "scenarioForm." + section + ".fileUploading" } @change={ "uploadResponseFile('" + section + "', $event)" }/>
+				</label>
+				<select class="file-existing-select" aria-label="Select existing workspace file" x-show="workspaceFiles.length" :value={ "scenarioForm." + section + ".file_id" } @change={ "selectExistingFile('" + section + "', $event.target.value)" }>
+					<option value="">Or reuse an uploaded workspace file…</option>
+					<template x-for="f in workspaceFiles" :key="f.id">
+						<option :value="f.id" x-text="f.filename + ' (' + formatFileSize(f.size_bytes) + ')'"></option>
+					</template>
+				</select>
+			</div>
+			<div class="file-meta-card" x-show={ "scenarioForm." + section + ".file_id" }>
+				<div class="file-meta-info">
+					<strong x-text={ "'📎 ' + (scenarioForm." + section + ".file_name || 'download')" }></strong>
+					<small x-text={ "(scenarioForm." + section + ".file_content_type || 'application/octet-stream') + ' · ' + formatFileSize(scenarioForm." + section + ".file_size || 0)" }></small>
+				</div>
+				<div class="file-meta-actions">
+					<a class="btn btn-sm" :href={ "fileDownloadURL(scenarioForm." + section + ".file_id, scenarioForm." + section + ".file_disposition)" } target="_blank" rel="noopener">Download ↗</a>
+					<button type="button" class="btn danger-quiet btn-sm" @click={ "clearResponseFile('" + section + "')" }>Clear</button>
+				</div>
+			</div>
+			<div class="insertion-controls" x-show={ "scenarioForm." + section + ".file_id" }>
+				<label>Download filename<input x-model={ "scenarioForm." + section + ".file_name" } placeholder="invoice.pdf"/></label>
+				<label>Content-Type<input x-model={ "scenarioForm." + section + ".file_content_type" } placeholder="application/pdf"/></label>
+			</div>
+			<label x-show={ "scenarioForm." + section + ".file_id" }>Content-Disposition
+				<select x-model={ "scenarioForm." + section + ".file_disposition" }>
+					<option value="attachment">Attachment (prompt file download)</option>
+					<option value="inline">Inline (display in browser when supported)</option>
+				</select>
+			</label>
+		</div>
 		<div class="dynamic-response-tools" x-show={ "scenarioForm." + section + ".response_mode === 'dynamic'" }>
 			<p class="help">A variable used as the whole JSON value preserves its type. Variables inside a sentence become text. Missing fields need a default. Header values always become text.</p>
 			<label>Generator seed (optional)<input x-model={ "scenarioForm." + section + ".response_seed" } maxlength="256" placeholder="Leave empty for new random values"/></label><p class="help">A fixed seed repeats generated UUIDs, integers and choices. Timestamp always uses the current time. The same generator expression is reused within one response, including its headers.</p>
@@ -738,8 +804,8 @@ templ ScenarioResponse(section string, title string) {
 			</div>
 		</div>
 		@ScenarioHeaders("scenarioForm." + section + ".headers")
-		<label>JSON body<textarea aria-label="Response JSON body" class="code-editor" x-model={ "scenarioForm." + section + ".body" } spellcheck="false"></textarea></label>
-		<div class="scenario-preview-bar">
+		<label x-show={ "scenarioForm." + section + ".response_mode !== 'file'" }>JSON body<textarea aria-label="Response JSON body" class="code-editor" x-model={ "scenarioForm." + section + ".body" } spellcheck="false"></textarea></label>
+		<div class="scenario-preview-bar" x-show={ "scenarioForm." + section + ".response_mode !== 'file'" }>
 			<button type="button" class="btn" :disabled={ "scenarioForm." + section + ".previewBusy" } @click={ "previewResponse('" + section + "')" }>Preview rendered response</button>
 			<span class="help">Uses the current Playground input and this response only.</span>
 		</div>

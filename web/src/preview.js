@@ -6,6 +6,14 @@ export function formatValue(value) {
   try { return JSON.stringify(JSON.parse(value), null, 2); } catch { return value; }
 }
 
+export function formatFileSize(bytes) {
+  const n = Number(bytes || 0);
+  if (!Number.isFinite(n) || n <= 0) return '0 B';
+  if (n < 1024) return `${n} B`;
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
+  return `${(n / (1024 * 1024)).toFixed(2)} MB`;
+}
+
 export function httpStatusText(status) {
   const map = {
     200: 'OK', 201: 'Created', 202: 'Accepted', 204: 'No Content',
@@ -40,6 +48,11 @@ export function pathPreview(endpoint, row, baseURL) {
     example: clone(request.config.example || {}),
     conditions: row.conditions.map(item => ({ matched: item.matched, ...normalizeCondition(nodes.get(item.id).config) })),
     responseMode: response.config.response_mode || 'static',
+    fileID: response.config.file_id || '',
+    fileName: response.config.file_name || '',
+    fileContentType: response.config.file_content_type || '',
+    fileSize: response.config.file_size || 0,
+    fileDisposition: response.config.file_disposition || 'attachment',
     status: response.config.status,
     statusText: httpStatusText(response.config.status),
     delay, headers, body: response.config.body || '', isDefault: row.isDefault

@@ -269,7 +269,7 @@ templ PublicDocsPage(workspace domain.Workspace, endpoints []domain.Endpoint, pu
 												<div class="apidoc-response-identity">
 													<span class="scenario-status-badge" :class="activeScenario.status >= 500 ? 'status-5xx' : activeScenario.status >= 400 ? 'status-4xx' : activeScenario.status >= 300 ? 'status-3xx' : 'status-2xx'" x-text="'HTTP ' + activeScenario.status"></span>
 													<strong class="apidoc-response-label" x-text="activeScenario.label"></strong>
-													<span class="apidoc-response-meta" x-text="(activeScenario.isDefault ? 'Default fallback' : 'Priority #' + activeScenario.priority) + (activeScenario.responseMode === 'dynamic' ? ' · Dynamic' : '') + (activeScenario.delay ? ' · ' + activeScenario.delay + ' ms' : '')"></span>
+													<span class="apidoc-response-meta" x-text="(activeScenario.isDefault ? 'Default fallback' : 'Priority #' + activeScenario.priority) + (activeScenario.responseMode === 'file' ? ' · File download' : activeScenario.responseMode === 'dynamic' ? ' · Dynamic' : '') + (activeScenario.delay ? ' · ' + activeScenario.delay + ' ms' : '')"></span>
 												</div>
 												<button type="button" class="apidoc-try-scenario-btn" @click="loadScenarioIntoPlayground(activeScenario)" title="Populate Playground with matching inputs">
 													<span>Try in Playground →</span>
@@ -294,8 +294,21 @@ templ PublicDocsPage(workspace domain.Workspace, endpoints []domain.Endpoint, pu
 												<span>Returned automatically when no higher-priority scenario matches the incoming request.</span>
 											</div>
 
+											<!-- File Response Sample -->
+											<div class="apidoc-response-sample" x-show="activeScenario.responseMode === 'file'">
+												<div class="file-meta-card">
+													<div class="file-meta-info">
+														<strong x-text="'📎 ' + (activeScenario.fileName || 'download')"></strong>
+														<small x-text="(activeScenario.fileContentType || 'application/octet-stream') + ' · ' + formatFileSize(activeScenario.fileSize) + ' · ' + (activeScenario.fileDisposition || 'attachment')"></small>
+													</div>
+													<div class="file-meta-actions" x-show="activeScenario.fileID">
+														<a class="apidoc-mini-btn" :href="publicFileURL(activeScenario.fileID)" target="_blank" rel="noopener">Download file ↗</a>
+													</div>
+												</div>
+											</div>
+
 											<!-- Response Payload Sample -->
-											<div class="apidoc-response-sample" x-show="activeScenario.body">
+											<div class="apidoc-response-sample" x-show="activeScenario.responseMode !== 'file' && activeScenario.body">
 												<div class="pub-scenario-body-head">
 													<span>Response body (application/json)</span>
 													<button type="button" class="apidoc-mini-btn" @click="copyText(formatValue(activeScenario.body), 'Scenario response body copied.')">Copy JSON</button>
@@ -434,13 +447,22 @@ templ PublicDocsPage(workspace domain.Workspace, endpoints []domain.Endpoint, pu
 												<span class="scenario-status-badge" :class="testResult?.status >= 500 ? 'status-5xx' : testResult?.status >= 400 ? 'status-4xx' : testResult?.status >= 300 ? 'status-3xx' : 'status-2xx'" x-text="testResult ? 'HTTP ' + testResult.status : ''"></span>
 												<span class="scenario-delay-badge" x-show="testResult?.duration_ms !== undefined" x-text="(testResult?.duration_ms || 0) + ' ms'"></span>
 												<span class="v2-sample" x-show="matchedScenarioLabel" x-text="matchedScenarioLabel"></span>
-												<button type="button" class="apidoc-mini-btn" @click="copyText(formatValue(testResult?.body || ''), 'Response body copied.')">Copy</button>
+												<button type="button" class="apidoc-mini-btn" x-show="!testResult?.file_id" @click="copyText(formatValue(testResult?.body || ''), 'Response body copied.')">Copy</button>
 											</div>
 										</div>
 
 										<template x-if="testResult">
 											<div class="pub-response-content">
-												<pre class="response-output pub-response-pre" tabindex="0" x-text="formatValue(testResult.body)"></pre>
+												<div class="file-meta-card" x-show="testResult.file_id">
+													<div class="file-meta-info">
+														<strong x-text="'📎 ' + (testResult.file_name || 'download')"></strong>
+														<small x-text="(testResult.file_content_type || 'application/octet-stream') + ' · ' + formatFileSize(testResult.file_size || 0) + ' · ' + (testResult.file_disposition || 'attachment')"></small>
+													</div>
+													<div class="file-meta-actions">
+														<a class="apidoc-mini-btn" :href="publicFileURL(testResult.file_id)" target="_blank" rel="noopener">Download ↗</a>
+													</div>
+												</div>
+												<pre class="response-output pub-response-pre" tabindex="0" x-show="!testResult.file_id" x-text="formatValue(testResult.body)"></pre>
 
 												<!-- Response Headers -->
 												<details class="pub-response-details" x-show="testResult.headers && Object.keys(testResult.headers).length">

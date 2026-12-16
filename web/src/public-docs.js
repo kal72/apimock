@@ -1,7 +1,7 @@
 import { branchRows } from './branches.js';
 import { conditionKindLabel, conditionSummary, normalizeCondition, pathParameters } from './conditions.js';
 import { defaultExample } from './flow.js';
-import { formatValue as formatPreviewValue } from './preview.js';
+import { formatValue as formatPreviewValue, formatFileSize } from './preview.js';
 import { projectScenarios } from './scenarios.js';
 
 export function createPublicDocs(initialData) {
@@ -40,6 +40,11 @@ export function createPublicDocs(initialData) {
     testing: false,
     playError: '',
     testResult: null,
+    formatFileSize,
+    publicFileURL(fileID) {
+      if (!this.workspace?.slug || !fileID) return '#';
+      return `${this.origin}/share/${this.workspace.slug}/files/${encodeURIComponent(fileID)}`;
+    },
 
     get origin() {
       return this.publicOrigin || (typeof location !== 'undefined' ? location.origin : 'http://localhost:8080');
@@ -92,7 +97,12 @@ export function createPublicDocs(initialData) {
         return {
           ...row,
           priority,
-          responseMode: responseNode?.config?.response_mode === 'dynamic' ? 'dynamic' : 'static',
+          responseMode: responseNode?.config?.response_mode === 'file' ? 'file' : responseNode?.config?.response_mode === 'dynamic' ? 'dynamic' : 'static',
+          fileID: responseNode?.config?.file_id || '',
+          fileName: responseNode?.config?.file_name || '',
+          fileContentType: responseNode?.config?.file_content_type || '',
+          fileSize: responseNode?.config?.file_size || 0,
+          fileDisposition: responseNode?.config?.file_disposition || 'attachment',
           delay: responseNode?.config?.delay_ms || 0,
           conditionDetails,
         };

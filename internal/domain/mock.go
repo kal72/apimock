@@ -42,8 +42,13 @@ type Node struct {
 	Config Config  `json:"config"`
 }
 type Config struct {
-	ResponseMode  string            `json:"response_mode,omitempty"`
-	ResponseSeed  string            `json:"response_seed,omitempty"`
+	ResponseMode    string            `json:"response_mode,omitempty"`
+	ResponseSeed    string            `json:"response_seed,omitempty"`
+	FileID          string            `json:"file_id,omitempty"`
+	FileName        string            `json:"file_name,omitempty"`
+	FileContentType string            `json:"file_content_type,omitempty"`
+	FileSize        int               `json:"file_size,omitempty"`
+	FileDisposition string            `json:"file_disposition,omitempty"`
 	ConditionType string            `json:"condition_type,omitempty"`
 	Match         string            `json:"match,omitempty"`
 	BodyMode      string            `json:"body_mode,omitempty"`
@@ -147,7 +152,7 @@ func (f Flow) Validate() error {
 			if n.Config.Status < 200 || n.Config.Status > 599 {
 				return errors.New("response status must be 200–599")
 			}
-			if n.Config.Body != "" && !json.Valid([]byte(n.Config.Body)) {
+			if n.Config.ResponseMode != "file" && n.Config.Body != "" && !json.Valid([]byte(n.Config.Body)) {
 				return errors.New("response body must be valid JSON")
 			}
 		default:

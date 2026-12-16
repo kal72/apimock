@@ -15,6 +15,46 @@ import (
 type testRepository struct {
 	workspaces []domain.Workspace
 	endpoints  []domain.Endpoint
+	files      []domain.MockFile
+}
+
+func (r *testRepository) SaveFile(_ context.Context, f domain.MockFile) error {
+	for i, existing := range r.files {
+		if existing.ID == f.ID {
+			r.files[i] = f
+			return nil
+		}
+	}
+	r.files = append(r.files, f)
+	return nil
+}
+func (r *testRepository) File(_ context.Context, wid, fid string) (domain.MockFile, error) {
+	for _, f := range r.files {
+		if f.WorkspaceID == wid && f.ID == fid {
+			return f, nil
+		}
+	}
+	return domain.MockFile{}, domain.ErrNotFound
+}
+func (r *testRepository) Files(_ context.Context, wid string) ([]domain.MockFile, error) {
+	out := []domain.MockFile{}
+	for _, f := range r.files {
+		if f.WorkspaceID == wid {
+			cp := f
+			cp.Data = nil
+			out = append(out, cp)
+		}
+	}
+	return out, nil
+}
+func (r *testRepository) DeleteFile(_ context.Context, wid, fid string) error {
+	for i, f := range r.files {
+		if f.WorkspaceID == wid && f.ID == fid {
+			r.files = append(r.files[:i], r.files[i+1:]...)
+			return nil
+		}
+	}
+	return domain.ErrNotFound
 }
 
 func (r *testRepository) Workspaces(context.Context) ([]domain.Workspace, error) {
@@ -58,6 +98,8 @@ func TestTransport(t *testing.T) {
 		status                           int
 	}{
 		{"page", "GET", "/app", "", "", 200},
+		{"favicon ico", "GET", "/favicon.ico", "", "", 200},
+		{"favicon svg", "GET", "/favicon.svg", "", "", 200},
 		{"mock parameter", "GET", "/public/demo/products/123", "", "", 200},
 		{"missing workspace", "GET", "/public/missing/products/123", "", "", 404},
 		{"method mismatch", "POST", "/public/demo/products/123", `{}`, "", 404},

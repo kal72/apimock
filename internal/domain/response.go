@@ -136,8 +136,23 @@ func ResponseTokens(text string) ([]ResponseToken, error) {
 	return tokens, nil
 }
 func ValidateResponseTemplate(c Config) error {
-	if c.ResponseMode != "" && c.ResponseMode != "static" && c.ResponseMode != "dynamic" {
-		return fmt.Errorf("response mode must be static or dynamic")
+	if c.ResponseMode != "" && c.ResponseMode != "static" && c.ResponseMode != "dynamic" && c.ResponseMode != "file" {
+		return fmt.Errorf("response mode must be static, dynamic, or file")
+	}
+	if c.ResponseMode == "file" {
+		if strings.TrimSpace(c.FileID) == "" {
+			return fmt.Errorf("file response requires an uploaded file")
+		}
+		if c.FileDisposition != "" && c.FileDisposition != "attachment" && c.FileDisposition != "inline" {
+			return fmt.Errorf("file disposition must be attachment or inline")
+		}
+		if len(c.FileName) > 255 || strings.ContainsAny(c.FileName, "/\\\r\n\x00") {
+			return fmt.Errorf("invalid response filename")
+		}
+		if len(c.FileContentType) > 255 || strings.ContainsAny(c.FileContentType, "\r\n\x00") {
+			return fmt.Errorf("invalid response file content type")
+		}
+		return nil
 	}
 	if c.ResponseMode != "dynamic" {
 		return nil

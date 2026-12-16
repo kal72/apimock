@@ -24,8 +24,8 @@ func ValidateCondition(c Config) error {
 		}
 		return nil
 	}
-	if c.ConditionType != "header" && c.ConditionType != "query" && c.ConditionType != "path" && c.ConditionType != "body" {
-		return errors.New("condition type must be header, query, path, or body")
+	if c.ConditionType != "header" && c.ConditionType != "query" && c.ConditionType != "path" && c.ConditionType != "body" && c.ConditionType != "file" {
+		return errors.New("condition type must be header, query, path, body, or file")
 	}
 	if c.Match != "all" && c.Match != "any" {
 		return errors.New("condition matching must be all (AND) or any (OR)")
@@ -65,6 +65,13 @@ func ValidateCondition(c Config) error {
 		}
 		switch r.Operator {
 		case "equals", "not_equals", "contains", "exists", "empty":
+		case "file_format", "content_type":
+			if c.ConditionType != "file" {
+				return errors.New("file_format and content_type operators are only valid for file conditions")
+			}
+			if strings.TrimSpace(r.Value) == "" {
+				return fmt.Errorf("field %s requires a %s value", r.Field, r.Operator)
+			}
 		default:
 			return errors.New("invalid condition operator")
 		}

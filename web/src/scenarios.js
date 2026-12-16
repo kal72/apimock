@@ -101,11 +101,11 @@ export function applyResponseTemplate(node, key) {
   const template = responseTemplates.find(item => item.key === key);
   if (!template) throw Error('Response template not found.');
   node.label = template.name.split(' · ')[0];
-  node.config = { ...node.config, response_mode: 'static', response_seed: '', status: template.status, body: template.body, headers: { 'Content-Type': 'application/json' }, delay_ms: 0 };
+  node.config = { ...node.config, response_mode: 'static', response_seed: '', file_id: '', file_name: '', file_content_type: '', file_size: 0, file_disposition: '', status: template.status, body: template.body, headers: { 'Content-Type': 'application/json' }, delay_ms: 0 };
 }
 
 export function responseForm(node) {
-  return { response_mode: node.config.response_mode || 'static', response_seed: node.config.response_seed || '', previewResult:null, previewError:'', previewBusy:false, id: node.id, label: node.label, status: node.config.status, body: node.config.body || '', delay_ms: node.config.delay_ms || 0, headers: Object.entries(node.config.headers || {}).map(([key, value]) => ({ key, value })), template: 'keep' };
+  return { response_mode: node.config.response_mode || 'static', response_seed: node.config.response_seed || '', file_id: node.config.file_id || '', file_name: node.config.file_name || '', file_content_type: node.config.file_content_type || '', file_size: node.config.file_size || 0, file_disposition: node.config.file_disposition || 'attachment', fileUploading: false, previewResult:null, previewError:'', previewBusy:false, id: node.id, label: node.label, status: node.config.status, body: node.config.body || '', delay_ms: node.config.delay_ms || 0, headers: Object.entries(node.config.headers || {}).map(([key, value]) => ({ key, value })), template: 'keep' };
 }
 
 export function scenarioForm(endpoint, flow, row) {

@@ -3,6 +3,8 @@ package usecase
 import (
 	"apimock/internal/domain"
 	"encoding/json"
+	"mime"
+	"path/filepath"
 	"strconv"
 	"strings"
 )
@@ -30,8 +32,13 @@ func conditionMatches(c domain.Config, r Request, params map[string]string) bool
 		}
 	}
 	for _, rule := range c.Rules {
-		value, exists := conditionValue(c, rule.Field, r, params)
-		matched := ruleMatches(rule, value, exists)
+		var matched bool
+		if c.ConditionType == "file" {
+			matched, _ = fileRuleMatches(rule, r.Files[rule.Field])
+		} else {
+			value, exists := conditionValue(c, rule.Field, r, params)
+			matched = ruleMatches(rule, value, exists)
+		}
 		if c.Match == "all" && !matched {
 			return false
 		}
@@ -40,6 +47,75 @@ func conditionMatches(c domain.Config, r Request, params map[string]string) bool
 		}
 	}
 	return c.Match == "all"
+}
+
+func fileRuleMatches(rule domain.ConditionRule, files []UploadedFile) (bool, bool) {
+	if len(files) == 0 {
+		if rule.Required {
+			return false, false
+		}
+		return rule.Operator == "empty", false
+	}
+	f := files[0]
+	isEmpty := f.Size <= 0
+	if rule.Required && isEmpty {
+		return false, true
+	}
+	switch rule.Operator {
+	case "exists":
+		return true, true
+	case "empty":
+		return isEmpty, true
+	case "equals":
+		return f.Filename == rule.Value, true
+	case "not_equals":
+		return f.Filename != rule.Value, true
+	case "contains":
+		return strings.Contains(f.Filename, rule.Value), true
+	case "file_format":
+		ext := strings.TrimPrefix(strings.ToLower(filepath.Ext(f.Filename)), ".")
+		if ext == "" {
+			return false, true
+		}
+		for _, raw := range strings.Split(rule.Value, ",") {
+			want := strings.TrimPrefix(strings.ToLower(strings.TrimSpace(raw)), ".")
+			if want != "" && ext == want {
+				return true, true
+			}
+		}
+		return false, true
+	case "content_type":
+		ct := strings.ToLower(strings.TrimSpace(f.ContentType))
+		if parsed, _, err := mime.ParseMediaType(ct); err == nil && parsed != "" {
+			ct = strings.ToLower(parsed)
+		}
+		if ct == "" || ct == "application/octet-stream" {
+			if extType := mime.TypeByExtension(filepath.Ext(f.Filename)); extType != "" {
+				if parsed, _, err := mime.ParseMediaType(extType); err == nil && parsed != "" {
+					ct = strings.ToLower(parsed)
+				}
+			}
+		}
+		if ct == "" {
+			return false, true
+		}
+		for _, raw := range strings.Split(rule.Value, ",") {
+			want := strings.ToLower(strings.TrimSpace(raw))
+			if want == "" {
+				continue
+			}
+			if strings.HasSuffix(want, "/*") {
+				prefix := strings.TrimSuffix(want, "*")
+				if strings.HasPrefix(ct, prefix) {
+					return true, true
+				}
+			} else if ct == want {
+				return true, true
+			}
+		}
+		return false, true
+	}
+	return false, true
 }
 
 func ruleMatches(rule domain.ConditionRule, value any, exists bool) bool {
@@ -185,8 +261,13 @@ func ExplainConditions(f domain.Flow, r Request, params map[string]string, trace
 				check.Reason = "Request body format does not match this condition."
 			} else {
 				for _, rule := range c.Rules {
-					value, exists := conditionValue(c, rule.Field, r, params)
-					check.Rules = append(check.Rules, RuleCheck{Field: rule.Field, Operator: rule.Operator, Required: rule.Required, Matched: ruleMatches(rule, value, exists), Exists: exists})
+					if c.ConditionType == "file" {
+						matched, exists := fileRuleMatches(rule, r.Files[rule.Field])
+						check.Rules = append(check.Rules, RuleCheck{Field: rule.Field, Operator: rule.Operator, Required: rule.Required, Matched: matched, Exists: exists})
+					} else {
+						value, exists := conditionValue(c, rule.Field, r, params)
+						check.Rules = append(check.Rules, RuleCheck{Field: rule.Field, Operator: rule.Operator, Required: rule.Required, Matched: ruleMatches(rule, value, exists), Exists: exists})
+					}
 				}
 			}
 		}

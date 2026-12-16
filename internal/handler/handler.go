@@ -3,6 +3,7 @@ package handler
 import (
 	"apimock/internal/config"
 	"apimock/internal/domain"
+	"apimock/internal/mcp"
 	"apimock/internal/usecase"
 	"apimock/internal/web"
 	"context"
@@ -12,26 +13,33 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 )
 
 type Handler struct {
-	Auth    *Identity
-	Config  config.Config
-	Service usecase.Service
-	Assets  http.Handler
-	Ready   func(*http.Request) error
+	Auth      *Identity
+	Config    config.Config
+	Service   usecase.Service
+	Assets    http.Handler
+	Ready     func(*http.Request) error
+	MCPServer *mcp.Server
 }
 
 func (h Handler) Routes() http.Handler {
 	r := chi.NewRouter()
 	getHead(r, "/healthz", h.health)
+	getHead(r, "/favicon.ico", http.FileServer(http.FS(web.Assets)).ServeHTTP)
+	getHead(r, "/favicon.svg", http.FileServer(http.FS(web.Assets)).ServeHTTP)
 	h.publicDocsRoutes(r)
+	h.mcpRoutes(r)
 	r.Group(func(management chi.Router) {
 		management.Use(h.managementAccess)
 		h.publicIdentityRoutes(management)
-		getHead(management, "/assets/*", h.Assets.ServeHTTP)
+		if h.Assets != nil {
+			getHead(management, "/assets/*", h.Assets.ServeHTTP)
+		}
 		getHead(management, "/assets", func(w http.ResponseWriter, r *http.Request) {
 			u := *r.URL
 			u.Path = "/assets/"
@@ -42,6 +50,7 @@ func (h Handler) Routes() http.Handler {
 			h.privateIdentityRoutes(protected)
 			h.pageRoutes(protected)
 			h.workspaceRoutes(protected)
+			h.fileRoutes(protected)
 			h.environmentRoutes(protected)
 			h.playgroundRoutes(protected)
 		})
@@ -123,6 +132,7 @@ func (h Handler) playgroundRoutes(r chi.Router) {
 			BodyMode      string              `json:"body_mode"`
 			RawBody       string              `json:"raw_body"`
 			Form          map[string][]string `json:"form"`
+			Files         map[string]any      `json:"files"`
 			Params        map[string]string   `json:"params"`
 			Query         map[string][]string `json:"query"`
 			EnvironmentID string              `json:"environment_id"`
@@ -143,6 +153,7 @@ func (h Handler) playgroundRoutes(r chi.Router) {
 		request.Path = input.Path
 		request.Headers = headers
 		request.Query = input.Query
+		request.Files = parsePlaygroundFiles(input.Files)
 		environment := map[string]any(nil)
 		if input.EnvironmentID != "" {
 			environment, err = h.Service.EnvironmentValues(r.Context(), principal(r).User.ID, input.EnvironmentID)
@@ -192,9 +203,16 @@ func (h Handler) mock(w http.ResponseWriter, r *http.Request) {
 		w.Header().Add("Vary", "Origin")
 	}
 	w.Header().Set("X-Content-Type-Options", "nosniff")
+	if result.FileID != "" {
+		w.Header().Set("Content-Length", strconv.Itoa(len(result.BodyBytes)))
+	}
 	w.WriteHeader(result.Status)
 	if r.Method != "HEAD" {
-		w.Write([]byte(result.Body))
+		if result.FileID != "" {
+			w.Write(result.BodyBytes)
+		} else {
+			w.Write([]byte(result.Body))
+		}
 	}
 }
 
